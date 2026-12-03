@@ -69,6 +69,14 @@
 #   overwritten.  Legacy logs will be renamed with an extension with the
 #   original installation time/date.
 
+# Anonymous Usage Telemetry:
+#   At the start of the installation you are asked whether to enable
+#   anonymous usage telemetry.  It is False (disabled) unless you explicitly
+#   answer True.  The answer is passed to the deployed Cloud Run Jobs as the
+#   BID2X_TELEMETRY_OPT_IN environment variable.
+#   See 'Telemetry and Privacy' in README.md for what is (and what is never)
+#   sent.
+
 # Ensure that the following are set according to your needs:
 
 # ----------------------------------------------------------------------------
@@ -238,6 +246,11 @@ CREATE_SCHEDULER_JOBS=1
 # Keep some minimal state. Assume GCS portion not successful until it is.
 GCS_SUCCESSFUL=0
 
+# Anonymous usage telemetry is False (disabled) unless the user answers True
+# to the question asked by ask_telemetry_opt_in() below.
+TELEMETRY_OPT_IN=False
+TELEMETRY_ENV_VALUE="false"
+
 # Define log_message() convenience function.
 
 # --- Configuration ---
@@ -345,6 +358,41 @@ log_message() {
     printf "%s%s\n" "${indent_str}" "${separator_line}"
 }
 
+# Define ask_telemetry_opt_in() function.
+# Asks the user whether to enable anonymous usage telemetry to Google.
+# TELEMETRY_OPT_IN stays False unless the user explicitly answers True
+# (case-insensitive): pressing Enter, any other answer or a run without
+# input keeps it False. Sets TELEMETRY_OPT_IN (True/False) and
+# TELEMETRY_ENV_VALUE (true/false, passed to the Cloud Run Jobs).
+ask_telemetry_opt_in() {
+    local answer=""
+
+    echo "bid2x can send anonymous usage telemetry to Google."
+    echo "When enabled, the deployed Cloud Run Jobs send one anonymous event"
+    echo "after each run that publishes a GTM container or updates a DV360"
+    echo "custom bidding script. The event only contains random IDs, the"
+    echo "solution name and the updated GTM container / DV360 advertiser and"
+    echo "partner IDs. No personal data, credentials, spreadsheet data or"
+    echo "campaign data is ever sent. See 'Telemetry and Privacy' in README.md."
+    echo "When you opt in, the data is collected and processed in accordance"
+    echo "with the Google Privacy Policy: https://policies.google.com/privacy"
+    printf "%s" \
+        "Enable anonymous usage telemetry? [True/False] (default: False): "
+    read -r answer
+    if [[ ! -t 0 ]]; then
+        echo ""  # No interactive terminal: end the prompt line.
+    fi
+
+    if [[ "${answer,,}" =~ ^[[:space:]]*true[[:space:]]*$ ]]; then
+        TELEMETRY_OPT_IN=True
+        TELEMETRY_ENV_VALUE="true"
+    else
+        TELEMETRY_OPT_IN=False
+        TELEMETRY_ENV_VALUE="false"
+    fi
+    echo "Telemetry opt-in: ${TELEMETRY_OPT_IN}"
+}
+
 # Ensure old log files persist - back them up.
 
 # Check if logfile exists and is regular file (-f).
@@ -381,6 +429,15 @@ exec > >(tee -a "$LOG_FILE") 2> >(tee -a "$LOG_FILE" >&2)
 echo "***********************************************************************"
 echo "bid2x installer - Starting - $(date '+%a %b %d, %Y - %I:%M:%S %p %Z')"
 echo "***********************************************************************"
+
+# Ask whether to enable anonymous usage telemetry (False unless the user
+# answers True). The answer is only used when Cloud Run Jobs are deployed.
+if [[ ${DEPLOY_JOBS} -eq 1 ]]; then
+  log_message 0 "Anonymous usage telemetry"
+  ask_telemetry_opt_in
+else
+  echo "Skipping telemetry question (Cloud Run Jobs are not deployed)."
+fi
 
 # Set up the environment.
 if [[ ${SET_UP_ENVIRONMENT} -eq 1 ]]; then
@@ -673,12 +730,15 @@ if [[ ${DEPLOY_JOBS} -eq 1 ]]; then
   fi
 
   # Deploy Cloud Run Job for Weekly update.
+  # BID2X_TELEMETRY_OPT_IN carries the answer to the telemetry question
+  # (false unless the user answered True).
   log_message 1 "Deploy Cloud Run Job for Weekly update"
   gcloud run jobs deploy "${WEEKLY_CLOUD_RUN_JOB_NAME}" \
     --source .                                          \
     --tasks 1                                           \
     --max-retries 1                                     \
     --args="${WEEKLY_ARGS}"                             \
+    --set-env-vars="BID2X_TELEMETRY_OPT_IN=${TELEMETRY_ENV_VALUE}" \
     --region "${REGION}"                                \
     --service-account="${INVOKER_SERVICE_ACCOUNT}"      \
     --project="${PROJECT}"                              \
@@ -693,6 +753,7 @@ if [[ ${DEPLOY_JOBS} -eq 1 ]]; then
     --tasks 1                                           \
     --max-retries 1                                     \
     --args="${WEEKLY_ARGS_TEST}"                        \
+    --set-env-vars="BID2X_TELEMETRY_OPT_IN=${TELEMETRY_ENV_VALUE}" \
     --region "${REGION}"                                \
     --service-account="${INVOKER_SERVICE_ACCOUNT}"      \
     --project="${PROJECT}"                              \
@@ -710,6 +771,7 @@ if [[ ${DEPLOY_JOBS} -eq 1 ]]; then
       --tasks 1                                          \
       --max-retries 1                                    \
       --args="${DAILY_ARGS}"                             \
+      --set-env-vars="BID2X_TELEMETRY_OPT_IN=${TELEMETRY_ENV_VALUE}" \
       --region "${REGION}"                               \
       --service-account="${INVOKER_SERVICE_ACCOUNT}"     \
       --project="${PROJECT}"                             \

@@ -47,6 +47,7 @@ from bid2x_application import Bid2xApplication
 from bid2x_args import process_command_line_args
 from bid2x_gtm_model import Bid2xGTMModel
 from bid2x_model import Bid2xModel
+import bid2x_telemetry
 import bid2x_util as util
 import bid2x_var
 import functions_framework
@@ -154,7 +155,7 @@ def main(argv: Any) -> int:
       # Show advertiser level scripts for each initialized zone.
       for zone in app.zone_array:
         response = app.platform_object.list_advertiser_algo_scripts(
-            app.service, zone.advertiser_id
+            app.service, zone.advertiser_id, zone.algorithm_id
         )
         if app.debug:
           print(
@@ -213,6 +214,10 @@ def main(argv: Any) -> int:
 
     if app.platform_object.action_update_scripts:
       # Update the custom bidding scripts in DV360.
+
+      # Advertiser IDs whose custom bidding script was successfully updated
+      # during this run.  Only used for opt-in anonymous usage telemetry.
+      updated_advertiser_ids = []
 
       # Create custom bidding script for DV360 as a string - per sales zone.
       for zone in app.zone_array:
@@ -295,11 +300,22 @@ def main(argv: Any) -> int:
             print(f'Update of C.B. Script for zone {zone.name} failed.')
           else:
             print(f'Update of C.B. Script for zone {zone.name} succeeded.')
+            updated_advertiser_ids.append(str(zone.advertiser_id))
             # Update of C.B. script was successful, update the Google
             # Sheets spreadsheet tab named 'CB_Scripts' (by default).
             app.sheet.update_cb_scripts_tab(
                 zone, custom_bidding_function_string, test_run=False
             )
+
+      # Anonymous usage telemetry: disabled unless the user opted in during
+      # the installation, sent only when at least one script was updated and
+      # never fails the run.
+      if updated_advertiser_ids:
+        bid2x_telemetry.send_solution_usage(
+            label=bid2x_telemetry.LABEL_DV360_CB_UPDATE,
+            dv360_advertiser_ids=updated_advertiser_ids,
+            dv360_partner_id=app.platform_object.partner_id,
+        )
 
     if app.platform_object.action_test:
       for zone in app.zone_array:
@@ -338,6 +354,16 @@ def main(argv: Any) -> int:
       app.platform_object.process_script(
           app.service, app.zone_array, test_flag=False
       )
+
+      # Anonymous usage telemetry: disabled unless the user opted in during
+      # the installation, sent only when at least one container was
+      # published and never fails the run.  Test runs (action_test) never
+      # send telemetry.
+      if app.platform_object.published_container_ids:
+        bid2x_telemetry.send_solution_usage(
+            label=bid2x_telemetry.LABEL_GTM_PUBLISH,
+            container_ids=app.platform_object.published_container_ids,
+        )
     elif app.platform_object.action_test:
       app.platform_object.process_script(
           app.service, app.zone_array, test_flag=True

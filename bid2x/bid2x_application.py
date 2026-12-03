@@ -30,6 +30,7 @@ from auth import bid2x_auth
 from bid2x_dv import Bid2xDV
 from bid2x_gtm import Bid2xGTM
 from bid2x_spreadsheet import Bid2xSpreadsheet
+import bid2x_telemetry
 import bid2x_var
 from googleapiclient import discovery
 
@@ -94,6 +95,9 @@ class Bid2xApplication():
         f'scopes: {self.scopes}\n'
         f'debug: {self.debug}\n'
         f'trace: {self.trace}\n'
+        # Anonymous usage telemetry opt-in chosen in install.sh (False by
+        # default).
+        f'telemetry_opt_in: {bid2x_telemetry.is_telemetry_enabled()}\n'
         f'sheet: {self.sheet}\n'
         f'auth: {self.auth}\n'
         '---------------\n'
