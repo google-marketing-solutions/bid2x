@@ -73,6 +73,28 @@ class GTMFloodlight:
     return return_str
 
 
+def get_published_container_id(gtm_published: Any, zone: Bid2xGTMModel) -> str:
+  """Returns the ID of the container published for a zone.
+
+  Args:
+    gtm_published: The response of the GTM API versions().publish() call.
+    zone: The zone object that was published.
+
+  Returns:
+    The public container ID (e.g. 'GTM-XXXXXXX') when it is present in the
+    publish response, otherwise the numeric container ID of the zone.
+  """
+  try:
+    container_version = gtm_published.get('containerVersion') or {}
+    public_id = (container_version.get('container') or {}).get('publicId')
+  except (AttributeError, TypeError):
+    # Unexpected response shape.  Telemetry bookkeeping must never affect a
+    # successful publish, so fall back to the zone's container ID.
+    public_id = None
+
+  return str(public_id) if public_id else str(zone.container_id)
+
+
 class Bid2xGTM(Platform):
   """GTM object for custom variable template bidding script.
 
@@ -124,6 +146,10 @@ class Bid2xGTM(Platform):
   action_update_scripts: bool
   action_test: bool
   zones_to_process: str  # Zones involved in the bidding script.
+  # Container IDs published by the last process_script() run.  Only used for
+  # opt-in anonymous usage telemetry.
+  published_container_ids: list[str]
+  last_published_container_id: str | None
 
   def __init__(self, sheet: Bid2xSpreadsheet, debug: bool) -> None:
     self.sheet = sheet
@@ -144,6 +170,9 @@ class Bid2xGTM(Platform):
     self.index_high_column_name = bid2x_var.GTMColumns.INDEX_HIGH
 
     self.zones_to_process = bid2x_var.ZONES_TO_PROCESS
+
+    self.published_container_ids = []
+    self.last_published_container_id = None
 
   def __str__(self) -> str:
     """Override str method to return a sensible string.
@@ -557,8 +586,11 @@ class Bid2xGTM(Platform):
 
     Returns:
         The function returns True upon successful update or False if
-        it was unable to update the variable.
+        it was unable to update the variable.  On success the published
+        container ID is stored in self.last_published_container_id.
     """
+    self.last_published_container_id = None
+
     # Create a new workspace version to operate on.
     prod_workspace_path = (
         f'accounts/{zone.account_id}/containers/{zone.container_id}'
@@ -692,6 +724,12 @@ class Bid2xGTM(Platform):
     else:
       return False
 
+    # Remember which container was published (used only for opt-in
+    # anonymous usage telemetry).
+    self.last_published_container_id = get_published_container_id(
+        gtm_published, zone
+    )
+
     return True
 
   # Starts the data reading and custom bidding process.
@@ -710,8 +748,13 @@ class Bid2xGTM(Platform):
             does not write to GTM but goes through the other actions.
 
     Returns:
-      True if process is a success.  False otherwise.
+      True if process is a success.  False otherwise.  The containers that
+      were successfully published (never during a test) are stored in
+      self.published_container_ids.
     """
+
+    # Reset the containers published during this run.
+    self.published_container_ids = []
 
     for zone in zone_array:
       # Read the index data from a spreadsheet into a Dataframe.
@@ -738,6 +781,13 @@ class Bid2xGTM(Platform):
               f'Success updating zone {zone.name} GTM variable to new',
               f'value of:{chr(10)}{js_function}',
           )
+          # Record the published container (used only for opt-in
+          # anonymous usage telemetry).
+          published_id = self.last_published_container_id or str(
+              zone.container_id
+          )
+          if published_id not in self.published_container_ids:
+            self.published_container_ids.append(published_id)
         else:
           print('Error updating GTM variable with function.')
           continue  # Process next loop.

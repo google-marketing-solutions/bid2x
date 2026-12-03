@@ -45,12 +45,14 @@ python-dotenv==1.0.1
 python-service-builder==1.0.1
 pytz==2023.3
 pyu2f==0.1.5
+pyyaml==6.0.3
 requests==2.31.0
 requests-oauthlib==1.3.1
 retry_decorator==1.1.1
 rsa==4.7.2
 sequence>=0.3.4
 six==1.16.0
+tadau==1.0.8
 typing-inspect==0.9.0
 typing_extensions==4.7.1
 tzdata==2023.3

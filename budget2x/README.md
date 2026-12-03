@@ -68,6 +68,34 @@ This script automates the process of updating daily budgets for Google Ads campa
 *   **Campaign Type:** The current version of the `setCampaignBudget` function specifically looks for *Performance Max* campaigns using `AdsApp.performanceMaxCampaigns()`. Budgets for other campaign types will not be updated by this version.
 *   **Error Handling:** The script includes logging for common errors such as inability to open the spreadsheet, missing sheets, or invalid cell references. Check the execution logs in the Ads Scripts interface after running.
 *   **Idempotency:** If the new budget in the sheet is the same as the campaign's current budget, the script will skip the update for that campaign to save time and API operations.
+*   **Telemetry:** Anonymous usage telemetry is disabled (opted out) by default. See [Telemetry and Privacy](#telemetry-and-privacy).
+
+## Telemetry and Privacy
+
+budget2x can send anonymous usage telemetry, which helps the team that maintains budget2x understand how often it is used. **Telemetry is disabled (opted out) by default**: with the default configuration the script never makes a telemetry network request.
+
+When you opt in, the telemetry data is collected and processed in accordance with the [Google Privacy Policy](https://policies.google.com/privacy).
+
+### Opting in and out
+
+*   **Opt in:** set `const ENABLE_TELEMETRY = true;` in the `--- SCRIPT CONFIGURATION ---` section at the top of `budget2x.js`.
+*   **Opt out again:** set it back to `const ENABLE_TELEMETRY = false;` (the default).
+
+### What is sent when you opt in
+
+Only after a live run (never a Preview) that successfully changed at least one campaign budget, the script sends a single `SOLUTION_USAGE` event with the [GA4 Measurement Protocol](https://developers.google.com/analytics/devguides/collection/protocol/ga4) using `UrlFetchApp`. The request-level `non_personalized_ads` flag is always set to `true`, which tells Google not to use the event for personalized ads. The event only contains:
+
+*   a random, anonymous identifier (`client_id`) and a random event ID (`external_event_id`): new UUIDs generated for every event that cannot be linked to you or your accounts;
+*   the solution name (`app`: `Budget2X`), the event type (`SOLUTION_USAGE`), the static label `budget2x_ads_script` and `is_agent_event: false`;
+*   the Google Ads Customer IDs of the accounts whose budgets were updated, in the hyphenated `XXX-XXX-XXXX` format (`th_google_ads_customer_id`).
+
+### What is never sent
+
+*   No personally identifiable information (PII): no email addresses, user names or credentials.
+*   No campaign names, campaign IDs or budget amounts.
+*   No spreadsheet URL or spreadsheet contents.
+
+Telemetry is fail-open: any telemetry error is logged as a non-fatal warning and never stops or changes the budget updates. Because the script contains this (disabled by default) telemetry code, the Google Ads authorization prompt may also ask for permission to connect to an external service; no telemetry request is made unless you opt in.
 
 ## License and Contributing
 
